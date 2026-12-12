@@ -515,13 +515,14 @@ const Q1_REF_MONDAY = '2026-10-1';
 const NO_REVIEW = ['EPS', 'Vie de classe'];
 const DAY_START = 8 * 60;
 const DAY_END = 20 * 60;
-const COURSE_HOUR_PX = 22;
-const FREE_HOUR_PX = 112;
-const MIN_HOUR_PX = FREE_HOUR_PX;
+const MIN_HOUR_PX = 48;
 const SNAP = 15;
-const MIN_BLOCK_PX = 26;
-let HOUR_PX = FREE_HOUR_PX;
-let layout = null;
+let HOUR_PX = MIN_HOUR_PX;
+
+var ZOOM_COURSE_PX = 30;
+var ZOOM_FREE_PX = 112;
+var ZOOM_MIN_BLOCK = 26;
+var zoomLayout = null;
 
 const SCHEDULE = {
   1: [
@@ -542,7 +543,7 @@ const SCHEDULE = {
     { s: 8, e: 10, all: 'Maths' },
     { s: 11, e: 12, q1: 'SES', q2: 'G-SCI' },
     { s: 12, e: 13, all: 'Histoire-Géo' },
-    { s: 15, e: 16, all: 'Francais' },
+    { s: 15, e: 16, all: 'Français' },
     { s: 16, e: 17, all: 'Anglais' },
     { s: 17, e: 18, all: 'EMC' }
   ],
@@ -586,7 +587,7 @@ function findConflict(dateKey, start, dur, ignoreId, tasks) {
   return busy.some(b => start < b[1] && end > b[0]);
 }
 
-function buildLayout(dateKey) {
+function buildZoomLayout(dateKey) {
   const merged = [];
   getCoursesForDate(dateKey)
     .map(c => [Math.max(c.s * 60, DAY_START), Math.min(c.e * 60, DAY_END)])
@@ -616,35 +617,35 @@ function buildLayout(dateKey) {
 
   const sc = document.getElementById('schScroll');
   const avail = sc ? sc.clientHeight - 20 : 0;
-  const courseH = courseMin / 60 * COURSE_HOUR_PX;
-  let freePx = FREE_HOUR_PX;
-  if (freeMin > 0) {
-    freePx = Math.max(FREE_HOUR_PX, Math.floor((avail - courseH) / (freeMin / 60)));
+  const courseH = courseMin / 60 * ZOOM_COURSE_PX;
+  let freePx = ZOOM_FREE_PX;
+  if (freeMin > 0 && avail > 0) {
+    freePx = Math.max(ZOOM_FREE_PX, Math.floor((avail - courseH) / (freeMin / 60)));
   }
 
   let y = 0;
   segs.forEach(sg => {
-    sg.ppm = (sg.type === 'free' ? freePx : COURSE_HOUR_PX) / 60;
+    sg.ppm = (sg.type === 'free' ? freePx : ZOOM_COURSE_PX) / 60;
     sg.y0 = y;
     y += (sg.e - sg.s) * sg.ppm;
     sg.y1 = y;
   });
 
-  return { date: dateKey, segs, height: y, freePx };
+  return { date: dateKey, segs: segs, height: y, freePx: freePx };
 }
 
 function fitHourPx() {
-  layout = buildLayout(schedViewDate || todayKey());
-  HOUR_PX = layout.freePx;
+  zoomLayout = buildZoomLayout(schedViewDate || todayKey());
+  HOUR_PX = zoomLayout.freePx;
 }
 
-function getLayout() {
-  if (!layout || layout.date !== schedViewDate) fitHourPx();
-  return layout;
+function getZoomLayout() {
+  if (!zoomLayout || zoomLayout.date !== schedViewDate) fitHourPx();
+  return zoomLayout;
 }
 
 function minToY(m) {
-  const lay = getLayout();
+  const lay = getZoomLayout();
   const v = Math.min(Math.max(m, DAY_START), DAY_END);
   for (let i = 0; i < lay.segs.length; i++) {
     const sg = lay.segs[i];
@@ -654,7 +655,7 @@ function minToY(m) {
 }
 
 function yToMin(y) {
-  const lay = getLayout();
+  const lay = getZoomLayout();
   const v = Math.min(Math.max(y, 0), lay.height);
   for (let i = 0; i < lay.segs.length; i++) {
     const sg = lay.segs[i];
@@ -675,7 +676,7 @@ function renderSchedule() {
   document.getElementById('schReview').textContent = review.length ? '📖 À relire : ' + review.join(' · ') : '';
 
   fitHourPx();
-  const lay = layout;
+  const lay = zoomLayout;
   grid.style.height = lay.height + 'px';
 
   let html = '';
@@ -701,7 +702,7 @@ function renderSchedule() {
     if (ce <= cs) return;
     const top = minToY(cs);
     const h = Math.max(1, minToY(ce) - top - 2);
-    html += `<div class="sch-course" title="${escapeHtml(c.name)} · ${fmtMin(cs)}–${fmtMin(ce)}" style="top:${top}px;height:${h}px;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;font-size:11px;line-height:1.1;padding-top:0;padding-bottom:0">${escapeHtml(c.name)}</div>`;
+    html += `<div class="sch-course" title="${escapeHtml(c.name)} · ${fmtMin(cs)}–${fmtMin(ce)}" style="top:${top}px;height:${h}px;box-sizing:border-box;overflow:hidden;display:flex;align-items:center;font-size:11px;line-height:1.1;padding:0 6px">${escapeHtml(c.name)}</div>`;
   });
 
   state.tasks.forEach(t => {
@@ -709,7 +710,7 @@ function renderSchedule() {
     const color = subjectColor(t.subject);
     const dur = t.duration || 30;
     const top = minToY(t.scheduledStart);
-    const h = Math.max(MIN_BLOCK_PX, minToY(t.scheduledStart + dur) - top - 2);
+    const h = Math.max(ZOOM_MIN_BLOCK, minToY(t.scheduledStart + dur) - top - 2);
     const sub = h >= 46 ? `<span class="sch-sub">${escapeHtml(t.subject)} · ${fmtMin(t.scheduledStart)}–${fmtMin(t.scheduledStart + dur)}</span>` : '';
     html += `<div class="sch-task${t.done ? ' done' : ''}" data-id="${t.id}" style="top:${top}px;height:${h}px;background:${color}33;border-color:${color};color:${color};--c:${color}">
       <button class="sch-check" aria-label="${t.done ? 'Marquer comme non fait' : 'Marquer comme fait'}">${t.done ? '✓' : ''}</button>
@@ -732,7 +733,7 @@ function enableDragReorder(list) {
     const sc = document.getElementById('schScroll').getBoundingClientRect();
     if (x < sc.left || x > sc.right || y < sc.top || y > sc.bottom) return null;
     const g = document.getElementById('schGrid').getBoundingClientRect();
-    const lay = getLayout();
+    const lay = getZoomLayout();
     const rel = y - g.top;
     if (rel < 0 || rel > lay.height) return null;
     const raw = yToMin(rel);
@@ -759,11 +760,11 @@ function enableDragReorder(list) {
     drag.preview.className = 'sch-drop' + (bad ? ' bad' : '');
     drag.preview.style.display = 'block';
     drag.preview.style.top = top + 'px';
-    drag.preview.style.height = Math.max(MIN_BLOCK_PX, minToY(slot + dur) - top - 2) + 'px';
+    drag.preview.style.height = Math.max(ZOOM_MIN_BLOCK, minToY(slot + dur) - top - 2) + 'px';
     drag.preview.textContent = fmtMin(slot) + ' – ' + fmtMin(slot + dur);
   };
 
-  const loop = () => {
+  const tick = () => {
     if (!drag || !drag.active) return;
     const sc = document.getElementById('schScroll');
     const r = sc.getBoundingClientRect();
@@ -773,7 +774,7 @@ function enableDragReorder(list) {
       else if (drag.y > r.bottom - edge) sc.scrollTop += 8;
     }
     refresh();
-    raf = requestAnimationFrame(loop);
+    raf = requestAnimationFrame(tick);
   };
 
   const begin = () => {
@@ -796,7 +797,7 @@ function enableDragReorder(list) {
 
     if (navigator.vibrate) navigator.vibrate(15);
     refresh();
-    raf = requestAnimationFrame(loop);
+    raf = requestAnimationFrame(tick);
   };
 
   const finish = (drop) => {
@@ -826,7 +827,7 @@ function enableDragReorder(list) {
     const task = state.tasks.find(t => String(t.id) === tile.dataset.id);
     if (!task) return;
     drag = {
-      task, tile,
+      task: task, tile: tile,
       id: e.pointerId,
       touch: e.pointerType === 'touch',
       x: e.clientX, y: e.clientY,
